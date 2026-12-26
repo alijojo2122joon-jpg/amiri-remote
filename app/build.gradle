@@ -3,22 +3,17 @@ android {
     namespace 'com.amiri.remote'
     compileSdk 34
     defaultConfig {
-        applicationId "com.amiri.remote"
+        applicationId "com.econogreen.remote"
         minSdk 21
         targetSdk 34
-        versionCode 19
-        versionName "19.0"
-    }
-    signingConfigs {
-        fixed {
-            storeFile file('amiri.keystore')
-            storePassword 'amiri123'
-            keyAlias 'amiri'
-            keyPassword 'amiri123'
-        }
+        versionCode 20
+        versionName "20.0"
     }
     buildTypes {
-        debug { signingConfig signingConfigs.fixed }
+        release {
+            debuggable false
+            minifyEnabled false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

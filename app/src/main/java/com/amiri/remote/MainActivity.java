@@ -1,18 +1,8 @@
 package com.amiri.remote;
 
 import android.app.Activity;
-import android.app.DownloadManager;
-import android.content.BroadcastReceiver;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.net.Uri;
-import android.os.Environment;
-import android.provider.Settings;
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -85,6 +75,7 @@ public class MainActivity extends Activity {
         hasIr = ir != null && ir.hasIrEmitter();
         getWindow().setStatusBarColor(Color.parseColor("#EDEFF2"));
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        if (!prefs.getBoolean("configured_public_defaults", false)) {
         int[][] known = {{POWER, 11}, {CH_UP, 2}, {CH_DN, 9}, {VOL_UP, 10}, {VOL_DN, 64}, {MUTE, 20}, {OK, 88}, {UP, 85}, {DOWN, 90}, {RIGHT, 22}, {MENU, 78}, {SOURCE, 27}, {EXIT, 75}, {SLEEP, 83}, {MOUSE, 16}};
         SharedPreferences.Editor ke = prefs.edit();
         for (int[] kv : known) {
@@ -104,6 +95,8 @@ public class MainActivity extends Activity {
         }
         if (!prefs.getBoolean("ok_k" + POWER, false)) {
             prefs.edit().putInt("s" + set + "_k" + POWER, 0x0B).putBoolean("ok_k" + POWER, true).apply();
+        }
+        prefs.edit().putBoolean("configured_public_defaults", true).apply();
         }
         showRemote();
     }
@@ -149,7 +142,7 @@ public class MainActivity extends Activity {
     }
 
     private void sendRaw(int cmd) {
-        if (!hasIr) return;
+        if (!hasIr) { toast("این گوشی فرستنده مادون‌قرمز ندارد"); return; }
         final int s = set;
         final int[] pattern = buildPattern(ADDR[s][0], ADDR[s][1], cmd, SAMSUNG[s]);
         irThread.execute(() -> {
@@ -174,7 +167,7 @@ public class MainActivity extends Activity {
 
         status = new TextView(this);
         status.setText(hasIr
-                ? "ریموت امیری"
+                ? "ریموت"
                 : "این گوشی فرستنده مادون‌قرمز (IR) ندارد");
         status.setTextColor(Color.parseColor(hasIr ? "#8A9099" : "#FF7070"));
         status.setTextSize(13);
@@ -182,11 +175,6 @@ public class MainActivity extends Activity {
         status.setPadding(0, px(6), 0, px(12));
         root.addView(status);
 
-        updateBanner = actionButton("⬇  نسخه جدید آماده است — نصب کن", "#F5A623", v -> startUpdate());
-        updateBanner.setVisibility(View.GONE);
-        LinearLayout bannerRow = row();
-        bannerRow.addView(updateBanner, weighted(56));
-        root.addView(bannerRow);
 
         circleMode = true;
         // Layout copied from the physical RM-014S+ remote.
@@ -300,15 +288,14 @@ public class MainActivity extends Activity {
         root.addView(setupRow);
 
         TextView ver = new TextView(this);
-        ver.setText("نسخه " + myVersionName() + "   •   🔄 بررسی آپدیت");
+        ver.setText("Remote " + myVersionName() + "   •   وب‌سایت رسمی");
         ver.setTextColor(Color.parseColor("#8A9099"));
         ver.setTextSize(13);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, px(14), 0, px(6));
-        ver.setOnClickListener(v -> checkUpdate(true));
+        ver.setOnClickListener(v -> openOfficialSite());
         root.addView(ver);
 
-        checkUpdate(false);
     }
 
     // ---------- Setup: one automatic sweep over all 256 codes ----------
@@ -539,101 +526,15 @@ public class MainActivity extends Activity {
         updateSweepView();
     }
 
-    // ---------- In-app update ----------
-
-    static final String UPDATE_BASE =
-            "https://raw.githubusercontent.com/alijojo2122joon-jpg/amiri-remote/apk/";
-    private Button updateBanner;
-    private long downloadId = -1;
-    private BroadcastReceiver downloadDone;
-
-    private int myVersionCode() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
+    // Public releases are distributed through the official storefront; no in-app APK installer.
     private String myVersionName() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            return "?";
-        }
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception e) { return "?"; }
     }
 
-    private void checkUpdate(boolean manual) {
-        if (manual) toast("در حال بررسی آپدیت…");
-        new Thread(() -> {
-            int remote = -1;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(
-                        UPDATE_BASE + "version.txt?t=" + System.currentTimeMillis()).openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                c.setUseCaches(false);
-                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
-                remote = Integer.parseInt(r.readLine().trim());
-                r.close();
-            } catch (Exception ignored) {
-            }
-            final int rv = remote;
-            handler.post(() -> {
-                if (rv > myVersionCode()) {
-                    if (updateBanner != null) updateBanner.setVisibility(View.VISIBLE);
-                    if (manual) toast("نسخه جدید پیدا شد");
-                } else if (manual) {
-                    toast(rv < 0 ? "اینترنت وصل نیست یا سرور جواب نداد" : "اپ به‌روز است ✔");
-                }
-            });
-        }).start();
-    }
-
-    private void startUpdate() {
-        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-            toast("اجازه «نصب برنامه‌های ناشناس» را برای ریموت امیری روشن کن و برگرد");
-            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName())));
-            return;
-        }
-        File old = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "AmiriRemote.apk");
-        if (old.exists()) old.delete();
-
-        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-        DownloadManager.Request req = new DownloadManager.Request(
-                Uri.parse(UPDATE_BASE + "AmiriRemote.apk?t=" + System.currentTimeMillis()));
-        req.setTitle("آپدیت ریموت امیری");
-        req.setMimeType("application/vnd.android.package-archive");
-        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
-        req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "AmiriRemote.apk");
-
-        if (downloadDone == null) {
-            downloadDone = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context ctx, Intent intent) {
-                    long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-                    if (id != downloadId) return;
-                    Uri apk = dm.getUriForDownloadedFile(id);
-                    if (apk == null) {
-                        toast("دانلود نشد، دوباره امتحان کن");
-                        return;
-                    }
-                    Intent install = new Intent(Intent.ACTION_VIEW);
-                    install.setDataAndType(apk, "application/vnd.android.package-archive");
-                    install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(install);
-                }
-            };
-            IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(downloadDone, f, Context.RECEIVER_EXPORTED);
-            } else {
-                registerReceiver(downloadDone, f);
-            }
-        }
-        downloadId = dm.enqueue(req);
-        toast("در حال دانلود آپدیت…");
+    private void openOfficialSite() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://econogreenapps.pages.dev/#remote"))); }
+        catch (Exception ignored) { toast("econogreenapps.pages.dev"); }
     }
 
     // ---------- UI helpers ----------
@@ -931,11 +832,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        pauseSweep();
+        handler.removeCallbacksAndMessages(null);
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (downloadDone != null) {
-            try { unregisterReceiver(downloadDone); } catch (Exception ignored) { }
-        }
         irThread.shutdownNow();
         super.onDestroy();
     }
