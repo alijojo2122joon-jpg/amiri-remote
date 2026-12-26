@@ -1,13 +1,13 @@
-name: Prepare public Remote release
+name: Capture Remote test-build screens
 on:
   push:
-    branches: [release-20-preparation]
-  workflow_dispatch:
+    branches: [release-20-screenshots]
 permissions:
   contents: read
 jobs:
-  build:
+  captures:
     runs-on: ubuntu-latest
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,9 +17,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - run: gradle assembleRelease --no-daemon
+      - run: gradle assembleDebug --no-daemon
+      - name: Enable supported emulator acceleration
+        run: |
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Boot test device and capture genuine screens
+        shell: bash
+        run: |
+          set -e
+          sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64"
+          echo no | avdmanager create avd --force -n storetest -k "system-images;android-30;google_apis;x86_64" -d pixel_2
+          emulator -avd storetest -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 80); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent 82
+          adb shell wm size 1080x1920
+          adb shell wm density 360
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.econogreen.remote/com.amiri.remote.MainActivity
+          sleep 3
+          mkdir -p captures
+          adb exec-out screencap -p > captures/remote-main.png
+          adb shell input swipe 540 1630 540 650 450
+          sleep 1
+          adb exec-out screencap -p > captures/remote-extra.png
+          adb shell am force-stop com.econogreen.remote
       - uses: actions/upload-artifact@v4
         with:
-          name: Remote-20.0-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          name: Remote-actual-screens
+          path: captures/
           if-no-files-found: error
