@@ -14,6 +14,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -25,8 +26,10 @@ jobs:
         shell: bash
         run: |
           set -e
+          command -v sdkmanager
           sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64"
           echo no | avdmanager create avd --force -n storetest -k "system-images;android-30;google_apis;x86_64" -d pixel_2
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           emulator -avd storetest -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
           timeout 240 adb wait-for-device
           for i in $(seq 1 80); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
